@@ -1,0 +1,13 @@
+generated 1,000,000 lines, 89.3 MB in 1.9s
+machine: Apple M4 | Darwin 25.6.0 | Python 3.14.4 | trmask 0.1.0 | cores: 10
+
+| step                   | seconds  |  lines/sec   |   MB/s   | lines hit |
+|------------------------|----------|--------------|----------|-----------|
+| read only (baseline)   |     0.06 |   16,387,230 |   1464.0 | 1,000,000 |
+| detect                 |    10.23 |       97,774 |      8.7 |   159,479 |
+| mask (redact)          |    10.43 |       95,921 |      8.6 |   101,831 |
+| mask (partial)         |    10.67 |       93,739 |      8.4 |   101,831 |
+| mask (tokenize)        |    10.69 |       93,529 |      8.4 |   101,831 |
+
+quality (line level): planted 100,500 | caught 100,500 (100.00%) | spurious on 899,500 clean lines: 1,331 (0.148%)
+  first spurious matches: TCKN='31484413536', TCKN='15097862424', TCKN='11765815228', TCKN='63832355274', TCKN='92654754552'
