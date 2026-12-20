@@ -98,10 +98,18 @@ class Masker:
 
     def mask(self, text: str, mode: str | None = None) -> str:
         """Return ``text`` with every detected span replaced according to ``mode``."""
-        spans = self.detect(text)
+        return self.mask_spans(text, self.detect(text), mode)
+
+    def mask_spans(self, text: str, spans: list[Span], mode: str | None = None) -> str:
+        """Apply masking to spans already returned by :meth:`detect` for this same ``text``.
+
+        Exists so callers that need both the spans (for statistics) and the masked text do
+        not have to scan twice.
+        """
+        mode = self._resolve_mode(mode)  # validate even when there is nothing to mask
         if not spans:  # the overwhelmingly common case for logs: no copy, no join
             return text
-        replace = build_replacer(mode or self.mode, self.vault, self.partial_keep)
+        replace = build_replacer(mode, self.vault, self.partial_keep)
         pieces: list[str] = []
         cursor = 0
         for s in spans:
@@ -111,14 +119,19 @@ class Masker:
         pieces.append(text[cursor:])
         return "".join(pieces)
 
+    def _resolve_mode(self, mode: str | None) -> str:
+        mode = mode or self.mode
+        if mode not in MODES:
+            raise ValueError(f"unknown mode {mode!r}; choose one of: {', '.join(MODES)}")
+        return mode
+
     def mask_lines(self, lines: Iterable[str], mode: str | None = None) -> Iterator[str]:
         """Lazily mask an iterable of lines (e.g. an open file) in constant memory.
 
         Lines are independent: personal data never spans a newline in the formats we detect.
         """
-        replace_mode = mode or self.mode
-        for line in lines:
-            yield self.mask(line, replace_mode)
+        replace_mode = self._resolve_mode(mode)  # fail now, not on the first next()
+        return (self.mask(line, replace_mode) for line in lines)
 
     def unmask(self, text: str) -> str:
         """Restore tokens produced by ``tokenize`` mode using this masker's vault."""

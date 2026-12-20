@@ -54,6 +54,8 @@ addopts = "-ra --strict-markers"
 [tool.coverage.run]
 source = ["trmask"]
 branch = true
+# `python -m trmask` is a 2-line shim exercised by a subprocess test (not measurable here).
+omit = ["*/__main__.py"]
 
 [tool.coverage.report]
 fail_under = 90

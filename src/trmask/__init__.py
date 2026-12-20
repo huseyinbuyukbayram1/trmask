@@ -13,6 +13,7 @@ from collections.abc import Iterable
 
 from .core import Masker, mask
 from .detectors import DEFAULT_MIN_CONFIDENCE, ENTITY_TYPES, get_scanner, normalize_entities
+from .guard import LLMGuard
 from .masking import TokenVault
 from .types import Span
 
@@ -36,6 +37,7 @@ def detect(
 
 __all__ = [
     "ENTITY_TYPES",
+    "LLMGuard",
     "Masker",
     "Span",
     "TokenVault",
