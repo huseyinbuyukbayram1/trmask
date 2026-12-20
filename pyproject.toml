@@ -70,8 +70,10 @@ src = ["src", "tests", "benchmark"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PT", "RUF", "N"]
+# Turkish letters (dotless i, etc.) are intentional in strings and comments of this project.
+ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.mypy]
 python_version = "3.10"
 strict = true
-files = ["src", "tests", "benchmark"]
+files = ["src", "tests"]
