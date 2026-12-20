@@ -1,0 +1,77 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trmask"
+dynamic = ["version"]
+description = "Turkey-specific PII detection and masking (TCKN, VKN, IBAN, ...) with real checksum validation. Zero dependencies."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Hüseyin Büyükbayram" }]
+keywords = ["pii", "kvkk", "turkey", "tckn", "vkn", "iban", "masking", "redaction", "llm", "privacy"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Natural Language :: Turkish",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: System :: Logging",
+    "Typing :: Typed",
+]
+# The core library has NO runtime dependencies. This is a hard project rule.
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "hypothesis>=6.100",
+    "ruff>=0.6",
+    "mypy>=1.10",
+]
+
+[project.scripts]
+trmask = "trmask.cli:main"
+
+[tool.hatch.version]
+path = "src/trmask/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trmask"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# "." on the path lets tests import the synthetic data generators as `tests.generators`.
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["trmask"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+exclude_also = [
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests", "benchmark"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PT", "RUF", "N"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["src", "tests", "benchmark"]
