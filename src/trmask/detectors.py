@@ -56,7 +56,15 @@ def _cue(words: str) -> re.Pattern[str]:
 
 # Digit boundaries. A number must not be glued to other digits, and must not be the integer
 # or fractional part of a decimal ("3.14159265358" must not yield an 11-digit candidate).
-_NUM_L = r"(?<!\d)(?<!\d[.,])"
+#
+# Performance note ("why are the look-behinds AFTER the first digit?"): the scanner tries
+# every detector at every character, so the cheapest possible test must come first. A pattern
+# that starts with a look-behind pays for an assertion at every letter and space of the log;
+# a pattern that starts with ``\d`` fails immediately on those. So the first digit is consumed
+# first and the look-behind then looks at the two (or three) characters ending at it:
+#   (?<!\d\d)      <=> the character before this digit is not a digit
+#   (?<!\d[.,]\d)  <=> this digit is not the first digit after "<digit>." or "<digit>,"
+_AFTER_FIRST_DIGIT = r"(?<!\d\d)(?<!\d[.,]\d)"
 _NUM_R = r"(?!\d)(?![.,]\d)"
 
 Validator = Callable[[str], float | None]
@@ -88,10 +96,19 @@ def _v_tckn(text: str) -> float | None:
 
 
 def _v_vkn(text: str) -> float | None:
-    # 0.55: a random 10-digit number passes the VKN check ~10% of the time, so a VKN alone
-    # (no cue word) only just clears the default 0.5 threshold. Raise min_confidence to 0.6
-    # if you only want VKNs that come with context.
-    return 0.55 if ck.vkn_is_valid(text) else None
+    if not ck.vkn_is_valid(text):
+        return None
+    # A random 10-digit number passes the VKN check ~10% of the time (a TCKN: ~1%), so a bare
+    # VKN is weak evidence: 0.55 only just clears the default 0.5 threshold. Raise
+    # min_confidence to 0.6 if you only want VKNs that come with a cue word ("VKN", "vergi").
+    #
+    # The worst offender in real logs is the Unix timestamp in seconds: every value from
+    # mid-2014 to 2033 is a 10-digit number in [1.4e9, 2.0e9) and one in ten of them is a
+    # "valid VKN". Below the default threshold they need a cue word; the price is that a real
+    # VKN starting with 14-19 also needs one (or min_confidence <= 0.4).
+    if 1_400_000_000 <= int(text) < 2_000_000_000:
+        return 0.4
+    return 0.55
 
 
 def _v_iban(text: str) -> float | None:
@@ -115,7 +132,9 @@ def _v_phone(text: str) -> float | None:
     return 0.6 if seps >= 2 else 0.35
 
 
-# Letter groups that look like units/abbreviations, not plates ("81 KB 1024", "10 MB 100").
+# Letter groups that look like units/abbreviations ("81 KB 1024", "10 MB 100") but are also
+# valid plate series ("34 KM 123" exists). They are not rejected, only demoted so they need a
+# cue word such as "plaka" to be reported.
 _NOT_PLATE_LETTERS = frozenset(
     {"KB", "MB", "GB", "TB", "KG", "CM", "MM", "KM", "ML", "MG", "HZ", "KW", "MW", "PM", "AM"}
 )
@@ -124,8 +143,10 @@ _PLATE_PARTS = re.compile(r"(\d{2}) ?([A-Z]{1,3}) ?(\d{2,4})")
 
 def _v_plate(text: str) -> float | None:
     m = _PLATE_PARTS.fullmatch(text)
-    if m is None or m.group(2) in _NOT_PLATE_LETTERS:
+    if m is None:
         return None
+    if m.group(2) in _NOT_PLATE_LETTERS:
+        return 0.3
     # The regex already limits the province code to 01-81. Without the canonical spaces
     # ("34ABC123") it is much more likely to be some other identifier.
     return 0.55 if " " in text else 0.4
@@ -170,7 +191,7 @@ BUILTIN_DETECTORS: tuple[Detector, ...] = (
         "IBAN",
         # TR + 2 check digits + 5 bank + 1 reserved + 16 account = 24 digits, optionally in
         # the printed groups of four ("TR33 0006 1005 1978 6457 8413 26").
-        r"(?<![A-Za-z0-9])(?i:TR)\d{2}(?: ?\d{4}){5} ?\d{2}(?![A-Za-z0-9])",
+        r"[Tt][Rr](?<![A-Za-z0-9][Tt][Rr])\d{2}(?: ?\d{4}){5} ?\d{2}(?![A-Za-z0-9])",
         _v_iban,
         _cue(r"iban|hesap|havale|eft(?![a-z])|swift"),
     ),
@@ -178,7 +199,7 @@ BUILTIN_DETECTORS: tuple[Detector, ...] = (
         "EMAIL",
         # Deliberately practical rather than RFC 5322 complete. The look-behind stops a match
         # from starting in the middle of a word, which keeps scanning linear in text size.
-        r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9][A-Za-z0-9._%+-]*@"
+        r"[A-Za-z0-9](?<![A-Za-z0-9._%+-][A-Za-z0-9])[A-Za-z0-9._%+-]*@"
         r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?![A-Za-z0-9-])",
         _v_email,
         _cue(r"e-?posta|mail|iletisim"),
@@ -188,20 +209,21 @@ BUILTIN_DETECTORS: tuple[Detector, ...] = (
         # Contiguous 13-19 digits, or the usual printed groupings (4-4-4-n with spaces or
         # hyphens, and the Amex 4-6-5). Restricting the separated forms to real groupings
         # stops the pattern from swallowing "<TCKN> <two more digits>".
-        _NUM_L + r"(?:\d{4}-\d{4}-\d{4}-\d{1,7}|\d{4} \d{4} \d{4} \d{1,7}"
-        r"|\d{4}-\d{6}-\d{5}|\d{4} \d{6} \d{5}|\d{13,19})" + _NUM_R,
+        # First four digits are factored out of the alternatives (fewer steps per position).
+        r"\d" + _AFTER_FIRST_DIGIT + r"\d{3}(?:-\d{4}-\d{4}-\d{1,7}| \d{4} \d{4} \d{1,7}"
+        r"|-\d{6}-\d{5}| \d{6} \d{5}|\d{9,15})" + _NUM_R,
         _v_card,
         _cue(r"kart|card|visa|mastercard|troy|amex|cvv|pan(?![a-z])"),
     ),
     Detector(
         "TCKN",
-        _NUM_L + r"[1-9]\d{10}" + _NUM_R,
+        r"[1-9]" + _AFTER_FIRST_DIGIT + r"\d{10}" + _NUM_R,
         _v_tckn,
         _cue(r"tc(?![a-z])|t\.c\.|tckn|kimlik|vatandas|nufus|national id"),
     ),
     Detector(
         "VKN",
-        _NUM_L + r"\d{10}" + _NUM_R,
+        r"\d" + _AFTER_FIRST_DIGIT + r"\d{9}" + _NUM_R,
         _v_vkn,
         _cue(r"vkn|vergi|tax (?:id|no|number)"),
     ),
@@ -210,8 +232,8 @@ BUILTIN_DETECTORS: tuple[Detector, ...] = (
         # [optional +90 / 0090 / 0] then a 3-digit area-or-operator code starting 2-5
         # (mobile is 5xx; landlines are 2xx/3xx/4xx), then 3+2+2 digits.
         # Format only: this does NOT check the operator allocation table.
-        r"(?<![\w+])\(?(?:(?:\+|00)90[ .-]?|0 ?)?\(?[2-5]\d{2}\)?[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2}"
-        + _NUM_R,
+        r"(?=[+(\d])(?<![\w+])\(?(?:(?:\+|00)90[ .-]?|0 ?)?\(?[2-5]\d{2}\)?[ .-]?\d{3}"
+        r"[ .-]?\d{2}[ .-]?\d{2}" + _NUM_R,
         _v_phone,
         _cue(r"tel(?![a-z])|telefon|tlf|gsm|cep|phone|mobil|whatsapp|iletisim|faks?(?![a-z])"),
     ),
@@ -219,14 +241,16 @@ BUILTIN_DETECTORS: tuple[Detector, ...] = (
         "PLATE",
         # Province code 01-81, then 1-3 letters (Turkish plates never use Q, W, X or the
         # non-ASCII letters), then 2-4 digits. Upper case only: "34 abc 123" in prose is
-        # far more likely to be something else.
-        r"(?<!\w)(?:0[1-9]|[1-7]\d|8[01]) ?[A-PR-VYZ]{1,3} ?\d{2,4}(?!\w)",
+        # far more likely to be something else. The look-behind also rejects a preceding "-":
+        # without it the "01T12" inside every ISO timestamp (2024-05-01T12:30:45) is a
+        # candidate, which made this detector fire on nearly every log line.
+        r"(?=\d)(?<![\w-])(?:0[1-9]|[1-7]\d|8[01]) ?[A-PR-VYZ]{1,3} ?\d{2,4}(?!\w)",
         _v_plate,
         _cue(r"plaka|plate|arac|vehicle|ruhsat"),
     ),
     Detector(
         "IPV4",
-        rf"(?<![\d.])(?:{_IPV4_OCTET}\.){{3}}{_IPV4_OCTET}(?!\d)(?!\.\d)",
+        rf"(?=\d)(?<![\d.])(?:{_IPV4_OCTET}\.){{3}}{_IPV4_OCTET}(?!\d)(?!\.\d)",
         _v_ipv4,
         _cue(r"ip(?![a-z])|adres|address|host|client|server|sunucu|remote"),
     ),
@@ -234,7 +258,7 @@ BUILTIN_DETECTORS: tuple[Detector, ...] = (
         "IPV6",
         # Two shapes: eight full groups, or a "::" compressed form. Requiring one of the two
         # means that timestamps like 12:30:45 never even become candidates.
-        rf"(?<![0-9A-Za-z:.])(?:(?:{_H16}:){{7}}{_H16}"
+        rf"(?=[0-9A-Fa-f:])(?<![0-9A-Za-z:.])(?:(?:{_H16}:){{7}}{_H16}"
         rf"|(?:{_H16}(?::{_H16}){{0,6}})?::(?:{_H16}(?::{_H16}){{0,6}})?)(?![0-9A-Za-z:])",
         _v_ipv6,
         _cue(r"ip(?![a-z])|adres|address|host|client|server|sunucu|remote"),
@@ -264,6 +288,16 @@ def normalize_entities(entities: Iterable[str] | None) -> frozenset[str] | None:
 # --------------------------------------------------------------------------------------
 # Scanner
 # --------------------------------------------------------------------------------------
+# Cheap, C-speed "could this detector possibly match this text?" checks. A detector listed
+# here is left out of the regex for texts that fail its check, which removes two of the nine
+# alternatives from the per-character work for almost every log line.
+_NEEDS: dict[str, Callable[[str], bool]] = {
+    "EMAIL": lambda t: "@" in t,
+    # an IPv6 address has either a "::" or all seven colons of the full form
+    "IPV6": lambda t: "::" in t or t.count(":") >= 7,
+}
+
+
 class Scanner:
     """Compiles a set of detectors into one regex and scans text in a single pass."""
 
@@ -276,8 +310,20 @@ class Scanner:
             # "Alize".
             alternation = "|".join(re.escape(t) for t in terms)
             dets.insert(0, Detector(CUSTOM_TYPE, rf"(?<!\w)(?i:{alternation})(?!\w)", _always))
-        self._detectors = tuple(dets)
-        self._locator = re.compile("|".join(f"(?:{d.pattern})" for d in dets)) if dets else None
+        self._all = tuple(dets)
+        # variant key = names of the conditional detectors that must be active for a text
+        self._variants: dict[
+            frozenset[str], tuple[re.Pattern[str] | None, tuple[Detector, ...]]
+        ] = {}
+
+    def _variant(self, text: str) -> tuple[re.Pattern[str] | None, tuple[Detector, ...]]:
+        key = frozenset(d.name for d in self._all if d.name in _NEEDS and _NEEDS[d.name](text))
+        variant = self._variants.get(key)
+        if variant is None:
+            active = tuple(d for d in self._all if d.name not in _NEEDS or d.name in key)
+            locator = re.compile("|".join(f"(?:{d.pattern})" for d in active)) if active else None
+            variant = self._variants[key] = (locator, active)
+        return variant
 
     def scan(
         self,
@@ -288,14 +334,15 @@ class Scanner:
         allow: Callable[[str], bool] | None = None,
     ) -> list[Span]:
         """Return non-overlapping spans, left to right."""
-        if self._locator is None:
+        locator, detectors = self._variant(text)
+        if locator is None:
             return []
-        search = self._locator.search
+        search = locator.search
         spans: list[Span] = []
         pos = 0
         while (hit := search(text, pos)) is not None:
             start = hit.start()
-            best = self._best_candidate(text, start, context)
+            best = self._best_candidate(detectors, text, start, context)
             if best is None or best[0] < min_confidence:
                 # Not PII (or not convincing enough). Move one character on rather than to
                 # the end of the hit: the digit look-behinds make re-matching inside a digit
@@ -311,12 +358,13 @@ class Scanner:
             spans.append(Span(start, end, name, round(confidence, 3), matched))
         return spans
 
+    @staticmethod
     def _best_candidate(
-        self, text: str, start: int, context: bool
+        detectors: tuple[Detector, ...], text: str, start: int, context: bool
     ) -> tuple[float, str, int] | None:
         best: tuple[float, int, int] | None = None  # (confidence, length, -priority)
         chosen: tuple[float, str, int] | None = None
-        for priority, det in enumerate(self._detectors):
+        for priority, det in enumerate(detectors):
             m = det.regex.match(text, start)
             if m is None:
                 continue

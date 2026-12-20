@@ -30,7 +30,18 @@ def test_tckn_with_one_wrong_digit_is_never_detected(broken: str, pre: str) -> N
 
 
 @given(strat.valid_vkn, strat.filler, strat.filler)
-def test_valid_vkn_is_always_detected(vkn: str, pre: str, post: str) -> None:
+def test_valid_vkn_with_a_cue_is_always_detected(vkn: str, pre: str, post: str) -> None:
+    assert spans_of(f"{pre} vkn {vkn} {post}", "VKN") == [vkn]
+
+
+@given(
+    strat.valid_vkn.filter(lambda v: not gen.looks_like_unix_timestamp(v)),
+    strat.filler,
+    strat.filler,
+)
+def test_valid_vkn_is_detected_without_a_cue_unless_it_looks_like_a_timestamp(
+    vkn: str, pre: str, post: str
+) -> None:
     assert spans_of(f"{pre} {vkn} {post}", "VKN") == [vkn]
 
 

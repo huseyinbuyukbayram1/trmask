@@ -106,6 +106,31 @@ class TestTimestampsAndNumbers:
         assert detect(text) == []
 
 
+class TestUnixTimestamps:
+    """10-digit epoch seconds pass the VKN checksum 1 time in 10; they are the #1 log decoy."""
+
+    def test_valid_vkn_shaped_timestamps_are_not_reported_without_context(self) -> None:
+        rng = random.Random(1)
+        checked = 0
+        while checked < 50:
+            candidate = gen.vkn_from_first9(str(rng.randint(140_000_000, 199_999_999)))
+            assert gen.looks_like_unix_timestamp(candidate)
+            assert gen.oracle_vkn(candidate)  # checksum-valid on purpose
+            assert detect(f"ts={candidate}") == []
+            assert detect(f"epoch {candidate} done") == []
+            checked += 1
+
+    def test_a_cue_word_still_finds_a_vkn_in_the_timestamp_range(self) -> None:
+        vkn = gen.vkn_from_first9("171456449")
+        assert [s.type for s in detect(f"VKN: {vkn}")] == ["VKN"]
+        assert [s.type for s in detect(f"x {vkn}", min_confidence=0.4)] == ["VKN"]
+
+    def test_numbers_just_outside_the_timestamp_range_are_reported(self) -> None:
+        for first9 in ("139999999", "200000000", "500000000"):
+            vkn = gen.vkn_from_first9(first9)
+            assert [s.type for s in detect(f"x {vkn}")] == ["VKN"]
+
+
 class TestOtherLookalikes:
     @pytest.mark.parametrize(
         "text",
@@ -145,6 +170,12 @@ def test_property_eleven_digits_are_tckn_iff_oracle_says_so(value: str) -> None:
 
 
 @given(st.text(alphabet="0123456789", min_size=10, max_size=10))
-def test_property_ten_digits_are_vkn_iff_oracle_says_so(value: str) -> None:
-    found = any(s.type == "VKN" for s in detect(f"x {value} y", min_confidence=0.5))
+def test_property_bare_ten_digits_are_vkn_iff_valid_and_not_a_timestamp(value: str) -> None:
+    found = any(s.type == "VKN" for s in detect(f"x {value} y"))
+    assert found is (gen.oracle_vkn(value) and not gen.looks_like_unix_timestamp(value))
+
+
+@given(st.text(alphabet="0123456789", min_size=10, max_size=10))
+def test_property_with_a_cue_every_valid_vkn_is_found_timestamp_or_not(value: str) -> None:
+    found = any(s.type == "VKN" for s in detect(f"vergi no {value} y"))
     assert found is gen.oracle_vkn(value)

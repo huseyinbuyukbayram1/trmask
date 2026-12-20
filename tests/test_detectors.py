@@ -196,8 +196,13 @@ class TestPlate:
         assert "PLATE" not in types_of("34 QWX 123")
         assert "PLATE" not in types_of("34 abc 123")
 
-    def test_unit_like_letter_groups_are_not_plates(self) -> None:
+    def test_unit_like_letter_groups_are_not_plates_without_context(self) -> None:
         assert detect("size 10 MB 100 and 81 KB 1024") == []
+
+    def test_unit_like_letter_groups_are_plates_when_a_cue_says_so(self) -> None:
+        # "34 KM 123" is a legitimate series; only context can tell it from "34 KM 123 road".
+        assert [s.type for s in detect("plaka 34 KM 123")] == ["PLATE"]
+        assert [s.type for s in detect("plate 06 MB 4567")] == ["PLATE"]
 
     def test_plate_alone_is_borderline_but_found(self) -> None:
         span = only("park 34 ABC 123", "PLATE")

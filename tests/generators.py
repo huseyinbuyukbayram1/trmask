@@ -98,6 +98,11 @@ def oracle_tr_iban(value: str) -> bool:
     return iban_from_parts(s[4:9], s[10:], reserved=s[9]) == s
 
 
+def looks_like_unix_timestamp(value: str) -> bool:
+    """10-digit numbers in [1.4e9, 2.0e9): Unix seconds from mid-2014 to 2033."""
+    return 1_400_000_000 <= int(value) < 2_000_000_000
+
+
 def oracle_luhn(value: str) -> bool:
     return bool(value) and value.isdigit() and luhn_complete(value[:-1]) == value
 
