@@ -36,6 +36,11 @@ dev = [
     "mypy>=1.10",
 ]
 
+[project.urls]
+Homepage = "https://github.com/huseyinbuyukbayram1/trmask"
+Issues = "https://github.com/huseyinbuyukbayram1/trmask/issues"
+Changelog = "https://github.com/huseyinbuyukbayram1/trmask/blob/main/CHANGELOG.md"
+
 [project.scripts]
 trmask = "trmask.cli:main"
 

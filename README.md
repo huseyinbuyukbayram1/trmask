@@ -1,5 +1,7 @@
 # trmask
 
+[![CI](https://github.com/huseyinbuyukbayram1/trmask/actions/workflows/ci.yml/badge.svg)](https://github.com/huseyinbuyukbayram1/trmask/actions/workflows/ci.yml)
+
 **Turkey-specific PII detection and masking for logs and LLM prompts. Zero dependencies.**
 
 Generic PII tools do not know Turkish identifiers: they either miss a TCKN, VKN or Turkish IBAN,
