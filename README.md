@@ -1,6 +1,9 @@
 # trmask
 
 [![CI](https://github.com/huseyinbuyukbayram1/trmask/actions/workflows/ci.yml/badge.svg)](https://github.com/huseyinbuyukbayram1/trmask/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/trmask.svg)](https://pypi.org/project/trmask/)
+[![Python](https://img.shields.io/pypi/pyversions/trmask.svg)](https://pypi.org/project/trmask/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **Turkey-specific PII detection and masking for logs and LLM prompts. Zero dependencies.**
 
