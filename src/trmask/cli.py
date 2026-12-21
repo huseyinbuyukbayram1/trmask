@@ -19,7 +19,7 @@ from typing import BinaryIO
 
 from . import __version__
 from .core import Masker
-from .detectors import ENTITY_TYPES
+from .detectors import ENTITY_TYPES, OPTIONAL_ENTITY_TYPES
 from .masking import MODES, TokenVault
 
 
@@ -35,7 +35,10 @@ def build_parser() -> argparse.ArgumentParser:
         "-e",
         "--entities",
         metavar="TYPES",
-        help=f"comma-separated subset to mask (default: all). Types: {', '.join(ENTITY_TYPES)}",
+        help=(
+            f"comma-separated types to mask (default: {', '.join(ENTITY_TYPES)}). "
+            f"Opt-in heuristic types: {', '.join(OPTIONAL_ENTITY_TYPES)}"
+        ),
     )
     p.add_argument("-o", "--output", metavar="FILE", help="write here instead of stdout")
     p.add_argument(

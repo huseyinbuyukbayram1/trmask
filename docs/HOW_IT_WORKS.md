@@ -230,6 +230,42 @@ ask for:
 * a bare 10-digit run needs context to count as a phone (0.35 + 0.3 = 0.65);
 * a VKN without context is only just reported (0.55). Use `min_confidence=0.6` to require a cue.
 
+## 8b. Names and addresses (heuristics, opt-in)
+
+There is no checksum for "this is a person's name", so these two detectors work differently:
+they weigh *evidence* instead of verifying a rule, and they are **off by default**.
+
+**ADDRESS.** A Turkish postal address is a chain of components, each "1-3 capitalised words +
+marker": `Örnek Mahallesi`, `Deneme Sokak`, then `No:12`, `Daire 3`, `Kadıköy/İstanbul`. The
+regex describes that chain; the validator counts which components are present:
+
+| Components found | Confidence |
+|---|---|
+| neighbourhood + street + number | 0.85 |
+| number + (neighbourhood or street) | 0.70 |
+| neighbourhood + street, no number | 0.60 |
+| a single component | 0.35 (needs a cue such as "adres") |
+
+Why a single street scores low: "Atatürk Caddesi" is a public road, not personal data; the
+person-specific part is the door number.
+
+**NAME.** Two or three capitalised words match half of all prose, so shape alone is worth only
+0.3 (never reported). A first word from a short list of common given names raises it to 0.6.
+A cue word ("Müşteri:", "Ad Soyad:", "Sayın") adds the usual 0.3. Names that are also normal
+words (Deniz, Can, Umut) are left out of the list on purpose, otherwise "Deniz Bank" would be
+masked.
+
+Two details worth knowing for an interview:
+
+* The pattern refuses to *start* on a label word ("Sayın", "Müşteri"). Otherwise the match would
+  swallow the label and the label could no longer act as a cue word in front of the match.
+* A look-behind forbids starting inside a word. The scanner retries one character after a
+  rejected hit, so without it "AHMET YILMAZ" would be re-tried as "HMET YILMAZ".
+
+Cost: both are skipped unless requested; `ADDRESS` is additionally skipped for any text that
+contains no neighbourhood/street marker word. Measured on the synthetic log, enabling `NAME`
+costs about 44% throughput and `ADDRESS` about 31%, which is exactly why they are opt-in.
+
 ## 9. The single-pass scanner
 
 `trmask/detectors.py` holds the machinery.

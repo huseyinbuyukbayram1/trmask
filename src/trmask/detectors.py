@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from . import _checksums as ck
+from ._names import FIRST_NAMES
 from .types import Span
 
 # --------------------------------------------------------------------------------------
@@ -181,6 +182,71 @@ def _v_ipv6(text: str) -> float | None:
 
 
 # --------------------------------------------------------------------------------------
+# Opt-in detectors: ADDRESS and NAME (heuristic, so they are NOT part of the default set)
+# --------------------------------------------------------------------------------------
+# Unlike a checksum, nothing can *prove* that "Atatürk Mah." is a home address or that
+# "Ayşe Örnek" is a person. These two detectors are therefore evidence-weighing heuristics:
+# they are off unless asked for (``entities=["NAME", "ADDRESS"]``), and their confidences are
+# deliberately low enough that weak evidence needs a cue word to be reported.
+_UP = "A-ZÇĞİÖŞÜ"
+_WORD = rf"[{_UP}][^\W\d_]*"  # a capitalised (or ALL-CAPS) word; [^\W\d_] = any letter
+_NO_LETTER = r"(?![^\W\d_])"  # "the word ends here"
+_SEP = r"[ ,]{1,2}"
+
+# Components of a Turkish postal address. Each is "<1-3 capitalised words> <marker>".
+# Markers are case-insensitive and cover the abbreviations people really write
+# ("Mah.", "Sok.", "Cad.", "Blv."); the [iİ] classes exist because Turkish dotted/dotless I
+# does not survive naive case folding.
+_MAH = rf"(?:{_WORD} ){{1,2}}(?i:mah(?:alles[iİ])?|mh)\.?{_NO_LETTER}"
+_STREET = (
+    rf"(?:{_WORD} ){{1,3}}(?i:soka[ğg][ıi]|sokak|sok|sk|cadde(?:si)?|cad|cd|bulvar[ıi]?|blv)"
+    rf"\.?{_NO_LETTER}"
+)
+_NO = r"(?i:kap[ıi] no|numara|no)\s?[:.]?\s?\d{1,4}(?:/\d{1,3}|[A-Z](?![^\W\d_]))?"
+_FLAT = r"(?i:daire|kat|d)\s?[:.]?\s?\d{1,3}(?!\d)"
+_DISTRICT = rf"{_WORD} ?/ ?{_WORD}"  # "Kadıköy/İstanbul"
+
+_A_MAH = re.compile(r"(?i)mah(?:alles[iİ])?\.?(?![^\W\d_])|mh\.?(?![^\W\d_])")
+_A_STREET = re.compile(
+    r"(?i)(?:soka[ğg][ıi]|sokak|sok|sk|cadde(?:si)?|cad|cd|bulvar[ıi]?|blv)\.?(?![^\W\d_])"
+)
+_A_NO = re.compile(r"(?i)(?:kap[ıi] no|numara|no)\s?[:.]?\s?\d")
+
+
+def _v_address(text: str) -> float | None:
+    # How much of an address is there? A neighbourhood + street + door number is a place
+    # someone lives; "Atatürk Caddesi" alone is a famous public road, not personal data.
+    mah = _A_MAH.search(text) is not None
+    street = _A_STREET.search(text) is not None
+    number = _A_NO.search(text) is not None
+    if number and mah and street:
+        return 0.85
+    if number and (mah or street):
+        return 0.7
+    if mah and street:
+        return 0.6
+    return 0.35  # a single component: only reported next to a cue such as "adres"
+
+
+# Words that introduce a name ("Sayın Ayşe Örnek", "Müşteri: ...") or label a field. They are
+# capitalised often enough to look like the first word of a name, so the pattern refuses to
+# START on one; the real name then begins right after the label, and the label is seen as a
+# cue word in front of the match instead.
+_NAME_LABEL = (
+    r"(?!(?i:say[ıi]n|sn|bay|bayan|dr|prof|m[üu][şs]teri|hasta|ad|ad[ıi]|soyad|soyad[ıi]"
+    r"|isim|name|customer)" + _NO_LETTER + r")"
+)
+
+
+def _v_name(text: str) -> float | None:
+    # Two or three capitalised words are everywhere in prose, so shape alone earns only 0.3
+    # (never reported by itself). If the first word is a well-known given name the pair is
+    # convincing enough on its own (0.6); a cue word ("Müşteri:", "Ad Soyad:") adds 0.3 more.
+    first = _fold(text.split(" ", 1)[0])
+    return 0.6 if first in FIRST_NAMES else 0.3
+
+
+# --------------------------------------------------------------------------------------
 # Detector table. The order is the tie-break priority (after confidence and length).
 # --------------------------------------------------------------------------------------
 _IPV4_OCTET = r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"  # no leading zeros ("01" is rejected)
@@ -265,7 +331,33 @@ BUILTIN_DETECTORS: tuple[Detector, ...] = (
     ),
 )
 
+OPTIONAL_DETECTORS: tuple[Detector, ...] = (
+    Detector(
+        "ADDRESS",
+        rf"(?<![^\W\d_])(?:{_MAH}(?:{_SEP}{_STREET})?|{_STREET})"
+        rf"(?:{_SEP}{_NO})?(?:{_SEP}{_FLAT})?(?:{_SEP}{_DISTRICT})?",
+        _v_address,
+        _cue(r"adres|address|teslimat|ikamet|mahalle"),
+    ),
+    Detector(
+        "NAME",
+        # The look-behind matters: without it a rejected "AHMET YILMAZ" would be retried one
+        # character later as "HMET YILMAZ" (the scanner moves on by one after a rejection).
+        rf"(?<![^\W\d_]){_NAME_LABEL}{_WORD}(?: {_WORD}){{1,2}}",
+        _v_name,
+        _cue(
+            r"ad soyad|adi soyadi|isim|musteri|sayin|sn\.|hasta|name|customer|yetkili|kisi"
+            r"|sahibi|dr\.|prof"
+        ),
+    ),
+)
+
+ALL_DETECTORS: tuple[Detector, ...] = BUILTIN_DETECTORS + OPTIONAL_DETECTORS
+
+# ENTITY_TYPES is the default set (what ``entities=None`` means). The heuristic types have to
+# be requested by name, so that upgrading never changes what an existing call masks.
 ENTITY_TYPES: tuple[str, ...] = tuple(d.name for d in BUILTIN_DETECTORS)
+OPTIONAL_ENTITY_TYPES: tuple[str, ...] = tuple(d.name for d in OPTIONAL_DETECTORS)
 CUSTOM_TYPE = "CUSTOM"  # type reported for denylist hits
 
 
@@ -276,11 +368,11 @@ def normalize_entities(entities: Iterable[str] | None) -> frozenset[str] | None:
     if isinstance(entities, str):  # a bare "TCKN" would otherwise iterate as T, C, K, N
         entities = [entities]
     wanted = frozenset(e.upper() for e in entities)
-    unknown = wanted - set(ENTITY_TYPES)
+    valid = ENTITY_TYPES + OPTIONAL_ENTITY_TYPES
+    unknown = wanted - set(valid)
     if unknown:
         raise ValueError(
-            f"unknown entity type(s): {', '.join(sorted(unknown))}; "
-            f"valid types: {', '.join(ENTITY_TYPES)}"
+            f"unknown entity type(s): {', '.join(sorted(unknown))}; valid types: {', '.join(valid)}"
         )
     return wanted
 
@@ -291,10 +383,14 @@ def normalize_entities(entities: Iterable[str] | None) -> frozenset[str] | None:
 # Cheap, C-speed "could this detector possibly match this text?" checks. A detector listed
 # here is left out of the regex for texts that fail its check, which removes two of the nine
 # alternatives from the per-character work for almost every log line.
+_ADDRESS_HINT = re.compile(r"(?i)mah|soka|sok\.|\bsk\b|cadde|cad\.|\bcd\b|bulvar|blv")
+
 _NEEDS: dict[str, Callable[[str], bool]] = {
     "EMAIL": lambda t: "@" in t,
     # an IPv6 address has either a "::" or all seven colons of the full form
     "IPV6": lambda t: "::" in t or t.count(":") >= 7,
+    # an address needs a street/neighbourhood marker word or abbreviation somewhere
+    "ADDRESS": lambda t: _ADDRESS_HINT.search(t) is not None,
 }
 
 
@@ -393,22 +489,31 @@ def _has_cue(cue: re.Pattern[str], text: str, start: int, end: int) -> bool:
     return cue.search(_fold(window)) is not None
 
 
+def select_detectors(entities: frozenset[str] | None) -> tuple[Detector, ...]:
+    """Detectors for an entity set: ``None`` = the default (non-heuristic) ones."""
+    if entities is None:
+        return BUILTIN_DETECTORS
+    return tuple(d for d in ALL_DETECTORS if d.name in entities)
+
+
 @lru_cache(maxsize=64)
 def get_scanner(entities: frozenset[str] | None) -> Scanner:
     """Cached scanner for a set of entity types (``None`` = all built-in types)."""
-    if entities is None:
-        return Scanner(BUILTIN_DETECTORS)
-    return Scanner([d for d in BUILTIN_DETECTORS if d.name in entities])
+    return Scanner(select_detectors(entities))
 
 
 __all__ = [
+    "ALL_DETECTORS",
     "BUILTIN_DETECTORS",
     "CONTEXT_BOOST",
     "CUSTOM_TYPE",
     "DEFAULT_MIN_CONFIDENCE",
     "ENTITY_TYPES",
+    "OPTIONAL_DETECTORS",
+    "OPTIONAL_ENTITY_TYPES",
     "Detector",
     "Scanner",
     "get_scanner",
     "normalize_entities",
+    "select_detectors",
 ]

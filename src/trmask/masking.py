@@ -60,6 +60,8 @@ def canonical_key(entity_type: str, text: str) -> str:
             return text.lower()
     if entity_type in ("EMAIL", "CUSTOM"):
         return text.casefold()
+    if entity_type in ("NAME", "ADDRESS"):
+        return " ".join(text.casefold().split())  # "AYŞE  ÖRNEK" and "Ayşe Örnek" are one
     return text
 
 

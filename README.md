@@ -64,7 +64,7 @@ print(trmask.mask(text))  # redact (default)
 
 `detect(text)` returns a list of `Span(start, end, type, confidence, text)`; `start`/`end` are
 offsets into `text`. Pass `entities=["TCKN", "IBAN"]` to restrict the types
-(`trmask.ENTITY_TYPES` lists them all).
+(`trmask.ENTITY_TYPES` lists the defaults; `trmask.OPTIONAL_ENTITY_TYPES` the opt-in ones).
 
 ### Masking modes
 
@@ -135,6 +135,33 @@ dropped.
 
 Details and the full table are in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 
+### Names and addresses (opt-in)
+
+Names and postal addresses have no checksum, so `trmask` treats them as **heuristics** and keeps
+them off by default: upgrading never changes what an existing call masks, and the default speed
+is untouched. Ask for them by name:
+
+```python
+import trmask
+
+text = "Müşteri: Ayşe Örnek, Örnek Mahallesi Deneme Sokak No:12 Daire 3 Kadıköy/İstanbul"
+print(trmask.mask(text, entities=["NAME", "ADDRESS"]))
+# => Müşteri: [NAME], [ADDRESS]
+print(trmask.mask(text) == text)  # not part of the default set
+# => True
+```
+
+* `ADDRESS` looks for `<Name> Mah./Mahallesi`, `<Name> Sok./Sokak/Cad./Caddesi/Bulvarı`, then
+  `No:`, `Daire`/`D:` and `İlçe/İl`. A neighbourhood + street + door number scores 0.85;
+  a famous street name on its own ("Atatürk Caddesi") is deliberately **not** reported.
+* `NAME` needs two or three capitalised words. If the first one is a common Turkish given name
+  (a short built-in list) it is reported on its own (0.6); otherwise a cue word such as
+  `Müşteri:`, `Ad Soyad:` or `Sayın` must be nearby. Given names that are also everyday words
+  (Deniz, Can, Umut, ...) are not in the list, so "Deniz Bank" is left alone.
+* CLI: `trmask app.log --entities TCKN,IBAN,NAME,ADDRESS`.
+* Cost: enabling them slows scanning (measured on the synthetic log: about 56k lines/s with
+  `NAME`, 69k with `ADDRESS`, 45k with both, versus about 100k for the default set).
+
 ## LLMGuard
 
 Keep personal data out of prompts and put it back into the answer. The guard does not know or
@@ -196,6 +223,8 @@ created readable by you only (mode 0600).
 | `PLATE` | province `01-81`, 1-3 letters, 2-4 digits, upper case | format only; low confidence without a cue |
 | `EMAIL` | practical pattern with a few rejects | |
 | `IPV4` / `IPV6` | four octets 0-255; IPv6 verified by `ipaddress` | |
+| `ADDRESS` *(opt-in)* | neighbourhood / street markers + door number | heuristic, see above |
+| `NAME` *(opt-in)* | 2-3 capitalised words, known given name or cue word | heuristic, see above |
 
 ## Benchmark
 
@@ -230,8 +259,11 @@ confidence model, the single-pass scanner and the performance decisions, and
 
 ## Limitations
 
-* **Only structured identifiers.** Names, postal addresses, free-text descriptions and
-  national-ID formats of other countries are not detected (use `denylist` for known strings).
+* **Names and addresses are heuristics, and opt-in.** Without a checksum they will miss some
+  (lower-case addresses, surnames after an unlisted first name without a cue word, names in
+  non-Latin scripts) and flag others (a brand that starts with a given name, such as
+  "Ali Express"; use the allowlist). Free-text descriptions and national-ID formats of other
+  countries are not detected; use `denylist` for known strings.
 * **A valid checksum is not proof of a real person.** About 1 in 100 random 11-digit numbers
   is a "valid TCKN", and 1 in 10 random 10-digit numbers is a "valid VKN". `trmask` reduces
   such false positives with context and a few heuristics, but cannot remove them.

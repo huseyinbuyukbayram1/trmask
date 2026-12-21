@@ -12,12 +12,18 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from .core import Masker, mask
-from .detectors import DEFAULT_MIN_CONFIDENCE, ENTITY_TYPES, get_scanner, normalize_entities
+from .detectors import (
+    DEFAULT_MIN_CONFIDENCE,
+    ENTITY_TYPES,
+    OPTIONAL_ENTITY_TYPES,
+    get_scanner,
+    normalize_entities,
+)
 from .guard import LLMGuard
 from .masking import TokenVault
 from .types import Span
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 def detect(
@@ -29,7 +35,8 @@ def detect(
 ) -> list[Span]:
     """Find personal data in ``text`` and return spans ordered by position.
 
-    ``entities`` restricts detection to some types (see ``trmask.ENTITY_TYPES``).
+    ``entities`` restricts detection to some types (``trmask.ENTITY_TYPES`` are the default;
+    ``trmask.OPTIONAL_ENTITY_TYPES`` - NAME, ADDRESS - must be requested by name).
     """
     scanner = get_scanner(normalize_entities(entities))
     return scanner.scan(text, min_confidence=min_confidence, context=context)
@@ -37,6 +44,7 @@ def detect(
 
 __all__ = [
     "ENTITY_TYPES",
+    "OPTIONAL_ENTITY_TYPES",
     "LLMGuard",
     "Masker",
     "Span",

@@ -6,11 +6,11 @@ import re
 from collections.abc import Iterable, Iterator
 
 from .detectors import (
-    BUILTIN_DETECTORS,
     DEFAULT_MIN_CONFIDENCE,
     Scanner,
     get_scanner,
     normalize_entities,
+    select_detectors,
 )
 from .masking import MODES, TokenVault, build_replacer
 from .types import Span
@@ -26,7 +26,9 @@ class Masker:
     Parameters
     ----------
     entities:
-        Restrict to these types (``None`` = all). See ``trmask.ENTITY_TYPES``.
+        Restrict to these types. ``None`` = the nine default types (``trmask.ENTITY_TYPES``);
+        the heuristic ``NAME`` and ``ADDRESS`` types must be requested by name
+        (``trmask.OPTIONAL_ENTITY_TYPES``).
     mode:
         Default mode for :meth:`mask`: ``"redact"``, ``"partial"`` or ``"tokenize"``.
     min_confidence:
@@ -68,11 +70,7 @@ class Masker:
         wanted = normalize_entities(entities)
         deny = [t for t in denylist if t]
         # Without a denylist we can share the cached, pre-compiled scanner for this entity set.
-        self._scanner = (
-            Scanner([d for d in BUILTIN_DETECTORS if wanted is None or d.name in wanted], deny)
-            if deny
-            else get_scanner(wanted)
-        )
+        self._scanner = Scanner(select_detectors(wanted), deny) if deny else get_scanner(wanted)
         self.mode = mode
         self.min_confidence = min_confidence
         self.context = context

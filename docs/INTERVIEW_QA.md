@@ -98,9 +98,10 @@ reported as VKNs.
 
 **13. Why not use ML / NER?**
 For these formats rules are better: they are exact, explainable, deterministic and fast, and
-need no model download (zero dependencies was a goal). ML helps for names and addresses, which
-trmask does not cover. A `denylist` handles known strings; an NER backend could be an optional
-extra later.
+need no model download (zero dependencies was a goal). ML helps most for names and addresses. Since 0.2.0 trmask has opt-in
+rule-based `NAME` and `ADDRESS` heuristics (given-name list, cue words, address markers); they
+are weaker than a trained NER model and say so. A `denylist` handles known strings; an NER
+backend could be an optional extra later.
 
 **14. Is masking enough for KVKK compliance?**
 No, and the README says so. Masking is one technical measure. Whether `partial` output (which
@@ -108,8 +109,8 @@ still shows four characters) or tokenised data counts as anonymised depends on t
 tokenisation is pseudonymisation, since the map can reverse it. This is a tool, not legal advice.
 
 **15. What would you improve next, and what are you unsure about?**
-Next: a native or `regex`-module backend for speed, optional name detection, a JSON/structured-log
-mode that masks values by key. Unsure about: the VKN algorithm's primary source; the phone
+Next: a native or `regex`-module backend for speed, better name coverage (surnames), a
+JSON/structured-log mode that masks values by key. Unsure about: the VKN algorithm's primary source; the phone
 patterns only check shape, not operator allocation; plate digit counts (I allow 2-4 and rely on
 low confidence); IBAN account parts with letters are not recognised; and the confidence
 constants are heuristics.

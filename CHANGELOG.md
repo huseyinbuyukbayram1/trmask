@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-21
+
+### Added
+
+- Opt-in `NAME` and `ADDRESS` detectors (`entities=["NAME", "ADDRESS"]`, CLI `--entities`).
+  `trmask.OPTIONAL_ENTITY_TYPES` lists them; `trmask.ENTITY_TYPES` still lists only the nine
+  default types, so existing calls behave exactly as before.
+- Address detection from neighbourhood / street markers (`Mah.`, `Sok.`, `Cad.`, `Blv.`, ...),
+  door number, flat and `İlçe/İl`; a lone street name is not reported.
+- Name detection from a short list of unambiguous Turkish given names plus cue words
+  (`Müşteri:`, `Ad Soyad:`, `Sayın`, ...).
+- Tokenisation treats names and addresses as equal regardless of case and spacing.
+
+### Notes
+
+- Enabling `NAME` / `ADDRESS` lowers throughput (measured: about 100k -> 56k lines/s with `NAME`,
+  69k with `ADDRESS`, 45k with both); the default set is unaffected.
+
 ## [0.1.0] - 2026-12-20
 
 First version.
