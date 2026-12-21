@@ -109,8 +109,16 @@ still shows four characters) or tokenised data counts as anonymised depends on t
 tokenisation is pseudonymisation, since the map can reverse it. This is a tool, not legal advice.
 
 **15. What would you improve next, and what are you unsure about?**
-Next: a native or `regex`-module backend for speed, better name coverage (surnames), a
-JSON/structured-log mode that masks values by key. Unsure about: the VKN algorithm's primary source; the phone
+Next: a native or `regex`-module backend for speed, better name coverage (surnames), calibrating
+the confidence constants on real (consented) data. Unsure about: the VKN algorithm's primary source; the phone
 patterns only check shape, not operator allocation; plate digit counts (I allow 2-4 and rely on
 low confidence); IBAN account parts with letters are not recognised; and the confidence
 constants are heuristics.
+
+**16. Why does `mask_json` pass the key to the detectors instead of just masking the dumped text?**
+Three reasons. Escapes: in `json.dumps` output `"Ay\u015fe"` no longer looks like a name.
+Evidence: `{"phone": "5321234567"}` is clearly a phone number, but a bare 10-digit run alone is
+not, so I show the scanner `"phone: <value>"` and reuse the cue-word mechanism instead of building
+a second one. Secrets: a password has no format, so `secret_keys` masks by field name and never
+leaves characters visible, even in `partial` mode. The cost: the CLI re-serialises JSON, so
+spacing in the output can differ from the input.

@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-21
+
+### Added
+
+- `Masker.mask_json()`: masks strings and integers inside parsed JSON, keeping keys and
+  structure. The field name acts as a cue word (`{"phone": "5321234567"}` is detected), and
+  an optional `counts` mapping collects per-type statistics.
+- `secret_keys` option: fields whose value is always masked completely (reported as `SECRET`,
+  or a type you choose), also in `partial` mode. Names match ignoring case and `_ - .`.
+- CLI: `--json` (JSON Lines; non-JSON lines fall back to text masking) and `--secret-key NAME`.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

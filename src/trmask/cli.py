@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import os
 import re
 import sys
@@ -57,6 +58,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="token map (JSON) for tokenize/--unmask. WARNING: it contains the real values",
     )
     p.add_argument("--unmask", action="store_true", help="restore tokens using --map")
+    p.add_argument(
+        "--json",
+        action="store_true",
+        help="treat each line as a JSON document (JSON Lines); lines that are not JSON are "
+        "masked as plain text. Output is re-serialised (spacing may change)",
+    )
+    p.add_argument(
+        "--secret-key",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="with --json: always mask the value of this field (repeatable), e.g. password",
+    )
     p.add_argument("--stats", action="store_true", help="print match counts to stderr")
     p.add_argument("--version", action="version", version=f"trmask {__version__}")
     return p
@@ -85,6 +99,26 @@ class _TextAsBytes:
             yield str(line).encode("utf-8", "surrogateescape")
 
 
+def _json_line(masker: Masker, line: str, counts: Counter[str]) -> str:
+    """Mask one JSON Lines record; anything that is not valid JSON is masked as plain text.
+
+    Never dropping or failing on a bad line matters: a log scrubber that crashes on one
+    malformed record would leave the rest of the file unmasked.
+    """
+    body = line.rstrip("\r\n")
+    eol = line[len(body) :]
+    if body.strip():
+        try:
+            doc = json.loads(body)
+        except ValueError:
+            pass
+        else:
+            return json.dumps(masker.mask_json(doc, counts=counts), ensure_ascii=False) + eol
+    spans = masker.detect(line)
+    counts.update(s.type for s in spans)
+    return masker.mask_spans(line, spans)
+
+
 def _open_out(path: str | None) -> BinaryIO:
     if path:
         return open(path, "wb")  # closed in _run()
@@ -102,6 +136,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--unmask needs --map FILE")
     if not 0.0 <= args.min_confidence <= 1.0:
         parser.error("--min-confidence must be between 0 and 1")
+    if args.secret_key and not args.json:
+        parser.error("--secret-key needs --json")
+    if args.json and args.unmask:
+        parser.error("--json and --unmask cannot be combined")
 
     entities = [e.strip() for e in args.entities.split(",") if e.strip()] if args.entities else None
     inputs = args.files or ["-"]
@@ -134,6 +172,7 @@ def _run(args: argparse.Namespace, entities: list[str] | None, inputs: list[str]
         allowlist=allow,
         denylist=args.deny,
         vault=vault,
+        secret_keys=args.secret_key,
     )
 
     if args.mode == "tokenize" and not args.unmask and map_path is None:
@@ -149,6 +188,8 @@ def _run(args: argparse.Namespace, entities: list[str] | None, inputs: list[str]
             for line in _lines(path):
                 if args.unmask:
                     result = vault.unmask(line)
+                elif args.json:
+                    result = _json_line(masker, line, counts)
                 elif args.stats:
                     spans = masker.detect(line)
                     counts.update(s.type for s in spans)

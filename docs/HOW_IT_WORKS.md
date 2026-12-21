@@ -341,6 +341,31 @@ complete.
 Honest limits: if the model rewrites a token (`TCKN_1` without brackets, or translates around
 it), it cannot be restored; the guard only restores tokens it issued.
 
+## 11b. JSON and structured logs
+
+`mask_json(data)` walks the parsed structure (dicts, lists, tuples) and masks each string and
+integer leaf with the same scanner. Three design points:
+
+1. **Why not `mask(json.dumps(data))`?** In dumped text a value such as `"Ay\u015fe"` is
+   escape-encoded and no longer looks like the name it stands for; and the structure is lost
+   as soon as a replacement contains a quote. Walking the parsed data avoids both.
+2. **The key is a cue.** Detectors look at the 30 characters before a match for cue words.
+   For a leaf with key `phone` the scanner is shown `"phone: <value>"`, so the existing cue
+   mechanism sees the key; spans are then shifted back onto the value, and any span that starts
+   inside the key text is discarded. No new matching machinery was needed.
+3. **`secret_keys` bypass detection.** A password has no format to recognise, so the rule is by
+   name: the whole value (every leaf below that key) is replaced. In `partial` mode a secret is
+   fully redacted, because `partial` would otherwise leave four characters of a password
+   readable. Key names are normalised (letters and digits, case-folded) so `api_key`,
+   `apiKey` and `API-KEY` are one field.
+
+Integers are scanned as text (`12345678950` -> `[TCKN]`) but stay integers when nothing in them
+is masked, so counters and ids are not turned into strings. Floats, booleans and `null` are
+never touched. The CLI's `--json` mode parses each line, calls `mask_json`, and re-serialises
+with `ensure_ascii=False` (so Turkish letters stay readable); a line that is not valid JSON is
+masked as plain text rather than dropped, since one malformed record must not leave the rest of
+a file unmasked.
+
 ## 12. Design decisions and trade-offs
 
 * **Zero runtime dependencies.** Easier to audit, vendor and install in locked-down

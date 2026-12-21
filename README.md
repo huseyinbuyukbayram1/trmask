@@ -162,6 +162,39 @@ print(trmask.mask(text) == text)  # not part of the default set
 * Cost: enabling them slows scanning (measured on the synthetic log: about 56k lines/s with
   `NAME`, 69k with `ADDRESS`, 45k with both, versus about 100k for the default set).
 
+### JSON and structured logs
+
+Most service logs are JSON by now. `Masker.mask_json()` walks parsed JSON and masks every string
+(and integer) value, keeping keys and structure:
+
+```python
+from trmask import Masker
+
+masker = Masker(secret_keys=["password", "api_key"])
+record = {"user": {"phone": "5321234567", "password": "hunter2"}, "tc": 12345678950}
+print(masker.mask_json(record))
+# => {'user': {'phone': '[PHONE]', 'password': '[SECRET]'}, 'tc': '[TCKN]'}
+```
+
+Why this beats masking the serialised text:
+
+* **The key is evidence.** A bare 10-digit run is not convincing on its own, but under a `phone`
+  key it is. The key name is shown to the detectors as a cue word.
+* **`secret_keys`** masks a field completely whatever it contains (`password`, `token`, ...),
+  even in `partial` mode, which would otherwise leave a few characters readable. Names match
+  regardless of case and `_ - .`, so `api_key`, `apiKey` and `API-KEY` are one field.
+* **Escapes and numbers.** `"Ay\u015fe"` is checked as the name it encodes, and a TCKN written
+  as a JSON number is caught too.
+
+On the command line, `--json` treats every line as one JSON document (JSON Lines). A line that
+is not valid JSON is masked as plain text, never dropped:
+
+```bash
+trmask app.jsonl --json --secret-key password --secret-key token --mode partial
+```
+
+Output is re-serialised, so spacing may differ from the input.
+
 ## LLMGuard
 
 Keep personal data out of prompts and put it back into the answer. The guard does not know or

@@ -23,7 +23,7 @@ from .guard import LLMGuard
 from .masking import TokenVault
 from .types import Span
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 
 def detect(
