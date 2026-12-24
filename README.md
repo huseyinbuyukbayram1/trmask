@@ -4,6 +4,7 @@
 [![PyPI](https://img.shields.io/pypi/v/trmask.svg)](https://pypi.org/project/trmask/)
 [![Python](https://img.shields.io/pypi/pyversions/trmask.svg)](https://pypi.org/project/trmask/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Listed in ToolIndex](https://toolindex.org/badges/toolindex.svg)](https://toolindex.org/)
 
 **Turkey-specific PII detection and masking for logs and LLM prompts. Zero dependencies.**
 
